@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>혈당량 조절 시뮬레이션 웹앱</title>
+    <style>
+        /* [1. 스타일 정의] 화면의 모양과 애니메이션을 담당합니다. (CSS) */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
+        h1 { color: #333; margin-bottom: 10px; }
+        .description { color: #666; margin-bottom: 30px; text-align: center; max-width: 600px; }
+
+        /* 시뮬레이션 전체 컨테이너 */
+        #simulation-container { display: flex; gap: 30px; background-color: white; padding: 30px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); flex-wrap: wrap; justify-content: center; }
+
+        /* [좌측] 장기 및 애니메이션 영역 */
+        #visual-area { position: relative; width: 400px; height: 500px; border: 2px solid #ddd; border-radius: 15px; overflow: hidden; background-color: #fafafa; }
+        
+        /* 혈관 배경 */
+        #blood-vessel { position: absolute; top: 0; left: 50px; width: 300px; height: 100%; background-color: #ffebee; border-left: 5px solid #ef9a9a; border-right: 5px solid #ef9a9a; z-index: 1; }
+
+        /* 장기 공통 스타일 */
+        .organ { position: absolute; font-weight: bold; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; text-align: center; padding: 10px; z-index: 2; transition: all 0.3s ease; box-shadow: 0 4px 6px rgba(0,0,0,0.2); }
+        
+        /* 개별 장기 위치 및 스타일 */
+        #brain { top: 20px; left: 140px; width: 120px; height: 70px; background-color: #9575cd; } /* 뇌 (시상하부/뇌하수체) */
+        #pancreas { top: 150px; left: 20px; width: 100px; height: 60px; background-color: #ffd54f; color: #333; } /* 이자 */
+        #liver { top: 150px; right: 20px; width: 100px; height: 80px; background-color: #a1887f; } /* 간 */
+        #cells { bottom: 50px; left: 100px; width: 200px; height: 100px; background-color: #81c784; flex-direction: column; } /* 일반 세포群 */
+        
+        /* 입자 애니메이션 스타일 (포도당, 인슐린) */
+        .particle { position: absolute; border-radius: 50%; opacity: 0; z-index: 3; pointer-events: none; }
+        
+        /* 포도당 입자 (빨간색) */
+        .glucose { width: 12px; height: 12px; background-color: #e53935; border: 2px solid white; box-shadow: 0 0 5px rgba(229, 57, 53, 0.5); }
+        
+        /* 인슐린 입자 (파란색) */
+        .insulin { width: 15px; height: 15px; background-color: #1e88e5; border: 2px solid white; box-shadow: 0 0 5px rgba(30, 136, 229, 0.5); }
+
+        /* 애니메이션 정의 */
+        @keyframes flow { from { transform: translateY(-50px); opacity: 1; } to { transform: translateY(550px); opacity: 0; } }
+        @keyframes absorb { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(100px, 100px) scale(0); opacity: 0; } }
+
+        /* [우측] 제어 및 대시보드 영역 */
+        #control-area { width: 300px; display: flex; flex-direction: column; gap: 20px; }
+        .status-panel { background-color: #f9f9f9; padding: 20px; border-radius: 12px; border: 1px solid #eaeaea; }
+        .status-title { font-size: 1.1rem; font-weight: bold; margin-bottom: 10px; color: #555; }
+        .blood-sugar-display { font-size: 2.5rem; font-weight: bold; color: #e53935; text-align: center; margin: 10px 0; }
+        
+        /* 버튼 스타일 */
+        .btn { padding: 12px 20px; font-size: 1rem; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; transition: background-color 0.2s; color: white; width: 100%; }
+        .btn-eat { background-color: #e53935; }
+        .btn-eat:hover { background-color: #c62828; }
+        .btn-eat:disabled { background-color: #ef9a9a; cursor: not-allowed; }
+
+        /* [하단] 상세 로그 및 설명 영역 */
+        #log-area { width: 100%; max-width: 730px; background-color: #263238; color: #eceff1; padding: 20px; border-radius: 12px; margin-top: 20px; font-family: 'Courier New', Courier, monospace; font-size: 0.9rem; overflow-y: auto; max-height: 150px; }
+        .log-entry { margin-bottom: 5px; opacity: 0.8; }
+        .log-insulin { color: #81d4fa; }
+        .log-glucose { color: #ffab91; }
+        .log-system { color: #a5d6a7; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>혈당 조절 시뮬레이션</h1>
+    <p class="description">버튼을 눌러 '식사 후 고혈당' 상황을 만들고, 인체가 어떻게 항상성을 유지하는지 시각적 애니메이션과 로그로 확인해 보세요.</p>
+
+    <div id="simulation-container">
+        <div id="visual-area">
+            <div id="blood-vessel"></div> <div id="brain" class="organ">뇌<br>(시상하부)</div>
+            <div id="pancreas" class="organ">이자</div>
+            <div id="liver" class="organ">간</div>
+            <div id="cells" class="organ">일반 세포群
+                <div style="font-size: 0.8rem; font-weight: normal; margin-top: 5px;">(인슐린 수용체 있음)</div>
+            </div>
+            
+            <div id="glucose-container"></div>
+            <div id="insulin-container"></div>
+        </div>
+
+        <div id="control-area">
+            <div class="status-panel">
+                <div class="status-title">현재 혈당 상태</div>
+                <div id="blood-sugar-text" class="blood-sugar-display">정상 (100)</div>
+                <div style="text-align: center; color: #888;">mg/dL</div>
+            </div>
+
+            <button id="eat-btn" class="btn btn-eat" onclick="startSimulation('eat')">🍕 식사하기 (혈당 상승)</button>
+            <p style="font-size: 0.8rem; color: #666; text-align: center;">(식사 버튼을 누르면 5초간 시뮬레이션이 진행됩니다.)</p>
+        </div>
+        
+        <div id="log-area">
+            <div class="log-entry log-system">시스템 대기 중...</div>
+        </div>
+    </div>
+
+    <script>
+        // [5. 동작 정의] 앱의 논리를 담당합니다. (JavaScript)
+
+        // 주요 HTML 요소 가져오기
+        const glucoseContainer = document.getElementById('glucose-container');
+        const insulinContainer = document.getElementById('insulin-container');
+        const bloodSugarText = document.getElementById('blood-sugar-text');
+        const eatBtn = document.getElementById('eat-btn');
+        const logArea = document.getElementById('log-area');
+        
+        let simulationInterval; // 애니메이션 타이머
+        const NORMAL_SUGAR = 100;
+        const HIGH_SUGAR = 180;
+        
+        // 입자 생성 함수 (타입, 개수, 애니메이션 이름)
+        function createParticles(type, count, animationName) {
+            const container = type === 'glucose' ? glucoseContainer : insulinContainer;
+            
+            for (let i = 0; i < count; i++) {
+                const particle = document.createElement('div');
+                particle.classList.add('particle', type);
+                
+                // 랜덤한 수평 위치 및 시작 지연 시간 설정
+                const startX = Math.random() * 280 + 10; // 10px ~ 290px 사이
+                const delay = Math.random() * 2; // 0s ~ 2s 사이 랜덤 지연
+                
+                particle.style.left = `${startX}px`;
+                particle.style.top = type === 'glucose' ? '-20px' : '150px'; // 인슐린은 이자 위치에서 시작
+                
+                // 애니메이션 적용
+                particle.style.animation = `${animationName} 3s ease-out ${delay}s forwards`;
+                
+                container.appendChild(particle);
+                
+                // 애니메이션 종료 후 요소 제거
+                particle.addEventListener('animationend', () => {
+                    particle.remove();
+                });
+            }
+        }
+
+        // 로그 기록 함수
+        function addLog(message, type = '') {
+            const logEntry = document.createElement('div');
+            logEntry.classList.add('log-entry');
+            if (type) logEntry.classList.add(`log-${type}`);
+            logEntry.innerText = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logArea.appendChild(logEntry);
+            logArea.scrollTop = logArea.scrollHeight; // 항상 최신 로그로 스크롤
+        }
+
+        // 시뮬레이션 시작 함수
+        function startSimulation(type) {
+            if (type === 'eat') {
+                // 1. 초기화 및 버튼 비활성화
+                eatBtn.disabled = true;
+                glucoseContainer.innerHTML = '';
+                insulinContainer.innerHTML = '';
+                logArea.innerHTML = '';
+                addLog('🍕 사용자가 식사를 했습니다. 혈당이 상승합니다.', 'system');
+
+                // 2. 고혈당 상태 시각화
+                bloodSugarText.innerText = `높음 (${HIGH_SUGAR})`;
+                bloodSugarText.style.color = '#e53935';
+                createParticles('glucose', 30, 'flow'); // 포도당 입자 대량 방출
+                
+                // 3. 뇌(시상하부)의 감지 로그
+                setTimeout(() => {
+                    addLog('🧠 뇌(시상하부)가 고혈당 상태를 감지했습니다.');
+                    document.getElementById('brain').style.transform = 'scale(1.1)';
+                    document.getElementById('brain').style.boxShadow = '0 0 15px #9575cd';
+                }, 500);
+
+                // 4. 이자($\beta$세포)의 인슐린 분비
+                setTimeout(() => {
+                    addLog('💛 이자의 &beta;세포에서 인슐린 분비를 시작합니다.', 'insulin');
+                    document.getElementById('pancreas').style.transform = 'scale(1.1)';
+                    document.getElementById('pancreas').style.boxShadow = '0 0 15px #ffd54f';
+                    createParticles('insulin', 20, 'flow'); // 인슐린 입자 이자에서 방출
+                }, 1500);
+
+                // 5. 간 및 세포의 포도당 흡수 (길항작용)
+                setTimeout(() => {
+                    addLog('🩸 혈액 내 인슐린이 간과 세포의 수용체에 결합합니다.', 'insulin');
+                    addLog('🌿 간: 포도당을 글라이코젠으로 합성 및 저장 촉진', 'glucose');
+                    addLog('🌿 세포: 포도당 흡수 통로 개방 및 에너지 활용 촉진', 'glucose');
+                    
+                    document.getElementById('liver').style.transform = 'scale(1.1)';
+                    document.getElementById('liver').style.boxShadow = '0 0 15px #a1887f';
+                    document.getElementById('cells').style.transform = 'scale(1.05)';
+                    document.getElementById('cells').style.boxShadow = '0 0 15px #81c784';
+
+                    // 포도당 입자들이 세포로 흡수되는 애니메이션 적용
+                    const remainingGlucose = glucoseContainer.querySelectorAll('.glucose');
+                    remainingGlucose.forEach(g => {
+                        g.style.animation = 'absorb 1.5s ease-out forwards';
+                    });
+                }, 3000);
+
+                // 6. 정상 혈당 회복 (음성 피드백)
+                setTimeout(() => {
+                    addLog('✅ 포도당이 성공적으로 저장/활용되어 혈당이 낮아졌습니다.', 'system');
+                    addLog('✅ 정상 범위 도달: 이자의 인슐린 분비가 억제됩니다. (음성 피드백)', 'system');
+                    
+                    bloodSugarText.innerText = `정상 (${NORMAL_SUGAR})`;
+                    bloodSugarText.style.color = '#81c784';
+                    
+                    // 장기 스타일 원상복구
+                    const organs = document.querySelectorAll('.organ');
+                    organs.forEach(o => {
+                        o.style.transform = 'scale(1)';
+                        o.style.boxShadow = '0 4px 6px rgba(0,0,0,0.2)';
+                    });
+                    
+                    eatBtn.disabled = false; // 버튼 다시 활성화
+                }, 5000);
+            }
+        }
+    </script>
+</body>
+</html>
